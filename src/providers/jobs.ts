@@ -222,6 +222,7 @@ interface HintRow {
   ref: string;
   visitor_id: string;
   session_id: string;
+  matched_by: string | null;
   attempts: number;
 }
 
@@ -229,7 +230,7 @@ export async function runResolveHints(ctx: JobContext): Promise<void> {
   const { db, env, now } = ctx;
   const res = await db
     .prepare(
-      `SELECT site_id, provider, ref, visitor_id, session_id, attempts FROM payment_hints
+      `SELECT site_id, provider, ref, visitor_id, session_id, matched_by, attempts FROM payment_hints
        WHERE resolved_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
        ORDER BY created_at LIMIT ?`,
     )
@@ -272,7 +273,12 @@ export async function runResolveHints(ctx: JobContext): Promise<void> {
             provider: adapter.id,
             source: "hint",
             now,
-            hint: { ref: hint.ref, visitorId: hint.visitor_id, sessionId: hint.session_id },
+            hint: {
+              ref: hint.ref,
+              visitorId: hint.visitor_id,
+              sessionId: hint.session_id,
+              matchedBy: hint.matched_by,
+            },
           });
           outcome = "resolved";
         }

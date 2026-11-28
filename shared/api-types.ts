@@ -889,6 +889,8 @@ export interface PaymentRow {
   originalCurrency: string;
   visitorId: string | null;
   attributedVia: "metadata" | "link" | "customer" | "email" | "api" | "none";
+  /** DataGoat: the success-page hint was matched to this visitor by browser, OS and window size. */
+  matchedBy?: "device";
   channel: string | null;
   customerEmail?: string | null;
   customerName?: string | null;

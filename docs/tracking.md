@@ -258,6 +258,17 @@ script.
 **Global Privacy Control.** When a browser sends `Sec-GPC: 1` and the website honours GPC
 (default), its hits are processed like cookieless hits.
 
+Cookieless visitors are identified by a daily hash of IP address and browser, so an IP change
+(a VPN, a mobile network, paying on another network) would normally start a new visitor. The
+session id the browser already has (the 30-minute session cookie, or the cookieless script's
+per-tab id) continues the visit instead while that session is active: the visitor keeps one
+journey from landing page to success page. Session ids are random and short-lived and never link
+one visit to another.
+
+**Checkout pages are not traffic sources.** Referrers from hosted checkouts (Polar, Stripe Checkout
+and Payment Links, Lemon Squeezy, Paddle, Dodo Payments, Creem, PayPal) are ignored like your own
+domain: a buyer coming back to your success page keeps the source that brought them.
+
 > Whether a mode removes the need for a consent banner depends on the law that applies to you and
 > on your setup. This page describes what the software does technically; it is not legal advice.
 > You are responsible for your privacy policy and any notices or consent your site needs.

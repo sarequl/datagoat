@@ -202,6 +202,9 @@ describe("ingest write budget (cookieless)", () => {
       queries: 1,
     });
     // A new visitor: one indexed session lookup plus the write batch.
-    expect(await send({}, { ip: "198.18.0.2" })).toMatchObject({ written: 6, queries: 2 });
+    // (another browser: its own session id)
+    expect(
+      await send({ sessionId: "s99999999-9999-4999-8999-999999999999" }, { ip: "198.18.0.2" }),
+    ).toMatchObject({ written: 6, queries: 2 });
   });
 });

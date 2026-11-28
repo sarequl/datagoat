@@ -309,7 +309,7 @@ paymentsRoutes.get("/api/v1/payments", requireSiteAccess("payments:read"), async
       db,
       sql`SELECT p.id, p.provider, p.provider_txn_id, p.kind, p.amount_minor, p.currency, p.reporting_minor,
           p.reporting_currency, p.visitor_id, p.attributed_via, p.customer_email, p.customer_name, p.occurred_at,
-          s.channel
+          json_extract(p.metadata, '$.matchedBy') AS matched_by, s.channel
         FROM payments p ${join} WHERE ${where}
         ORDER BY p.occurred_at DESC, p.id DESC LIMIT ${limit} OFFSET ${offset}`,
     ),
@@ -327,6 +327,7 @@ paymentsRoutes.get("/api/v1/payments", requireSiteAccess("payments:read"), async
     originalCurrency: String(r.currency),
     visitorId: (r.visitor_id as string | null) ?? null,
     attributedVia: r.attributed_via,
+    ...(r.matched_by === "device" ? { matchedBy: "device" as const } : {}),
     channel: (r.channel as string | null) ?? null,
     customerEmail: auth.includePii ? ((r.customer_email as string | null) ?? null) : null,
     customerName: auth.includePii ? ((r.customer_name as string | null) ?? null) : null,

@@ -51,8 +51,13 @@ await polar.checkouts.create({
 });
 ```
 
-**Checkout Links (no code):** set the link's success URL to your site with
-`?checkout_id={CHECKOUT_ID}`. **Other flows:** `window.datagoat("payment", { email })`.
+**Checkout Links (no code):** link to the Checkout Link URL (`https://buy.polar.sh/polar_cl_…`)
+from your page: the tracker adds `?reference_id=<visitor id>` when the visitor clicks, Polar copies
+it into the order metadata, and the order is attributed even if the buyer comes back in another
+window. If your button goes to your own redirect (`/buy` → Polar), make the redirect keep the query
+string, or point the button at the Polar URL. Also set the link's success URL to your site with
+`?checkout_id={CHECKOUT_ID}` as a second route. **Other flows:**
+`window.datagoat("payment", { email })`.
 
 ## What is recorded
 

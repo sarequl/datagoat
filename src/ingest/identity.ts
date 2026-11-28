@@ -14,6 +14,9 @@
  * consumer (Stripe metadata, the API) can treat it like a cookie id. Yesterday's salt is also
  * tried, so a session spanning midnight UTC continues. The session is the visitor's latest one
  * if it was active in the last 30 minutes, else a new `s` + UUID. IP and UA are never stored.
+ * A cookieless hit that carries a session id the browser already has (the 30-minute session
+ * cookie under GPC, or the cookieless script's per-tab id) continues that session and its
+ * visitor while it is active, so an IP change mid-visit keeps one visitor.
  *
  * A valid cookie visitor id without a session id (server SDKs, custom clients) gets the same
  * server-side 30-minute sessionisation.
@@ -95,35 +98,52 @@ function remember(siteId: string, keys: string[], value: Recent): void {
 
 /**
  * The visitor's active session (last event < 30 minutes ago) among `visitorIds`, or a new one.
- * Costs at most one indexed read (`sessions_visitor`), none when this isolate saw the visitor.
+ *
+ * `clientSession` is a session id the browser already holds (the tracker's 30-minute session
+ * cookie under GPC, or the cookieless script's per-tab id). While that session is active it wins,
+ * with its visitor, so an IP change mid-visit (VPN, mobile network, coming back from a checkout)
+ * keeps one visitor. When it is unknown it becomes the new session's id, so two hits sent at the
+ * same moment share one session. An expired one is never revived. Session ids are random and
+ * short-lived, so they never link one visit to another.
+ *
+ * Costs at most one indexed read (`sessions_visitor` plus the primary key), none when this
+ * isolate saw the visitor or the session.
  */
 export async function serverSession(
   db: D1Database,
   siteId: string,
   visitorIds: string[],
   now: number,
+  clientSession?: string,
 ): Promise<{ visitorId: string; sessionId: string }> {
-  for (const id of visitorIds) {
-    const hit = recent.get(`${siteId}:${id}`);
+  const keys = clientSession ? [`session:${clientSession}`, ...visitorIds] : visitorIds;
+  for (const key of keys) {
+    const hit = recent.get(`${siteId}:${key}`);
     if (hit && now - hit.lastSeen < SESSION_TIMEOUT_MS) {
       hit.lastSeen = now;
       return { visitorId: hit.visitorId, sessionId: hit.sessionId };
     }
   }
   const marks = visitorIds.map(() => "?").join(", ");
-  const row = await db
+  const byId = clientSession ? " OR id = ?" : "";
+  const { results } = await db
     .prepare(
       `SELECT id, visitor_id, last_seen_at FROM sessions
-       WHERE site_id = ? AND visitor_id IN (${marks}) AND started_at >= ?
-       ORDER BY last_seen_at DESC LIMIT 1`,
+       WHERE site_id = ? AND ((visitor_id IN (${marks}) AND started_at >= ?)${byId})
+       ORDER BY last_seen_at DESC LIMIT 5`,
     )
-    .bind(siteId, ...visitorIds, now - 86_400_000)
-    .first<{ id: string; visitor_id: string; last_seen_at: number }>();
-  const active = row && now - row.last_seen_at < SESSION_TIMEOUT_MS;
-  const result = active
-    ? { visitorId: row.visitor_id, sessionId: row.id }
-    : { visitorId: visitorIds[0] as string, sessionId: `s${uuidv4()}` };
-  remember(siteId, visitorIds, { ...result, lastSeen: now });
+    .bind(siteId, ...visitorIds, now - 86_400_000, ...(clientSession ? [clientSession] : []))
+    .all<{ id: string; visitor_id: string; last_seen_at: number }>();
+  const live = (r: { last_seen_at: number }) => now - r.last_seen_at < SESSION_TIMEOUT_MS;
+  const own = clientSession ? results.find((r) => r.id === clientSession) : undefined;
+  const pick = own && live(own) ? own : results.find((r) => r.id !== clientSession && live(r));
+  const result = pick
+    ? { visitorId: pick.visitor_id, sessionId: pick.id }
+    : {
+        visitorId: visitorIds[0] as string,
+        sessionId: clientSession && !own ? clientSession : `s${uuidv4()}`,
+      };
+  remember(siteId, keys, { ...result, lastSeen: now });
   return result;
 }
 
@@ -160,7 +180,14 @@ export async function resolveIdentity(input: IdentityInput): Promise<Identity> {
   if (salts.yesterday) {
     ids.push(await cookielessVisitorId(salts.yesterday, site.id, input.ip, input.ua));
   }
-  const session = await serverSession(db, site.id, ids, now);
+  const clientSession = body.sessionId?.toLowerCase() ?? "";
+  const session = await serverSession(
+    db,
+    site.id,
+    ids,
+    now,
+    isClientSessionId(clientSession) ? clientSession : undefined,
+  );
   return {
     mode: "cookieless",
     visitorId: session.visitorId,

@@ -364,6 +364,14 @@ function Payments({
                       <Badge tone={p.attributedVia === "none" ? "warning" : "neutral"}>
                         {ATTRIBUTION_LABELS[p.attributedVia]}
                       </Badge>
+                      {p.matchedBy === "device" ? (
+                        <div
+                          className="mt-0.5 text-xs text-muted"
+                          title="The buyer came back from checkout without their visitor id; matched by browser, OS and window size."
+                        >
+                          matched by device
+                        </div>
+                      ) : null}
                     </td>
                     <td className="px-2 py-2">{p.channel ?? "–"}</td>
                     <td className="px-4 py-2">

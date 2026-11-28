@@ -30,9 +30,21 @@ DataGoat tries these in order and records which one worked (`attributedVia`):
    `datagoat_visitor_id`. `datafast_visitor_id` is also accepted, so code written for DataFast
    works unchanged (with `data-compat="datafast"` on the tag, the `datafast_*` cookies it reads
    are still written).
+   The tracker also does this for links straight to a hosted checkout: it adds the visitor id as
+   `reference_id` to Polar Checkout Links (Polar stores it in the order metadata) and as
+   `client_reference_id` to Stripe Payment Links (`buy.stripe.com`), unless the link already has
+   one. A link to your own page that redirects to the checkout (`/buy`) only works if that
+   redirect keeps the query string; otherwise link to the checkout URL directly.
 2. **link**: the customer lands on your success page with the provider's reference in the URL
    (`?session_id=` for Stripe Payment Links, `?checkout_id=` for Polar, `?order_id=` for Lemon
    Squeezy). The tracker reports it and a cron job looks the payment up.
+   If the visitor on the success page is brand new and came straight back from the checkout page
+   (their id was lost on the way: a private window, cleared cookies, or a cookieless/GPC visitor
+   whose IP changed), DataGoat looks for the one visitor seen in the last 3 hours with the same
+   browser, browser version, OS, OS version, device type and window size, and gives them the
+   payment. Such payments show **matched by device** in the payments list (`matchedBy: "device"`
+   in `GET /api/v1/payments`). With no such visitor, or more than one, the success-page visitor
+   keeps it.
 3. **customer**: the provider customer (or subscription) already paid once from a known visitor, so
    renewals and later purchases attribute without metadata.
 4. **email**: the customer's email matches a visitor who called `datagoat("identify", …)` or

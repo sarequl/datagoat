@@ -199,15 +199,57 @@ describe("cookieless mode", () => {
       privacyMode: "cookieless",
     });
     const ip = freshIp();
-    const base = await postEvent(eventBody({ websiteId: site.publicId }), { ip });
-    const otherIp = await postEvent(eventBody({ websiteId: site.publicId }), { ip: freshIp() });
-    const otherUa = await postEvent(eventBody({ websiteId: site.publicId }), { ip, ua: UA_IPHONE });
+    // Each browser has its own session id.
+    const body = (extra: Record<string, unknown> = {}) =>
+      eventBody({ websiteId: site.publicId, sessionId: `s${crypto.randomUUID()}`, ...extra });
+    const base = await postEvent(body(), { ip });
+    const otherIp = await postEvent(body(), { ip: freshIp() });
+    const otherUa = await postEvent(body(), { ip, ua: UA_IPHONE });
     const otherSite = await postEvent(
-      eventBody({ websiteId: other.publicId, href: "https://other.com/" }),
+      body({ websiteId: other.publicId, href: "https://other.com/" }),
       { ip },
     );
     const ids = [base, otherIp, otherUa, otherSite].map((r) => r.body.visitorId);
     expect(new Set(ids).size).toBe(4);
+  });
+
+  it("keeps one visitor when the IP changes mid-session (the browser's session id continues)", async () => {
+    const site = await ingestSite({ domain: "example.com", privacyMode: "cookieless" });
+    const sessionId = `s${crypto.randomUUID()}`;
+    const t0 = Date.UTC(2026, 10, 4, 12, 0, 0);
+    const a = await postAt(t0, eventBody({ websiteId: site.publicId, sessionId }), freshIp());
+    // Back from a checkout on another network six minutes later.
+    const b = await postAt(
+      t0 + 6 * 60_000,
+      eventBody({ websiteId: site.publicId, sessionId, href: "https://example.com/thanks/" }),
+      freshIp(),
+    );
+    expect(b.body.visitorId).toBe(a.body.visitorId);
+    expect(b.body.sessionId).toBe(a.body.sessionId);
+    expect(a.body.sessionId).toBe(sessionId);
+  });
+
+  it("gives two hits sent at the same moment one session", async () => {
+    const site = await ingestSite({ domain: "example.com", privacyMode: "cookieless" });
+    const sessionId = `s${crypto.randomUUID()}`;
+    const ip = freshIp();
+    const [a, b] = await Promise.all([
+      postEvent(eventBody({ websiteId: site.publicId, sessionId }), { ip }),
+      postEvent(
+        eventBody({
+          websiteId: site.publicId,
+          sessionId,
+          type: "custom",
+          extraData: { eventName: "download" },
+        }),
+        { ip },
+      ),
+    ]);
+    expect(b.body.sessionId).toBe(a.body.sessionId);
+    const { results } = await env.DB.prepare("SELECT id FROM sessions WHERE site_id = ?")
+      .bind(site.id)
+      .all();
+    expect(results).toHaveLength(1);
   });
 
   it("starts a new session after 30 minutes of inactivity", async () => {

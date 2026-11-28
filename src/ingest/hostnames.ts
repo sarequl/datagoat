@@ -66,3 +66,29 @@ export function isInternalHost(
   if (withinDomain(h, normaliseHost(site.domain))) return true;
   return site.allowedHostnames.some((a) => withinDomain(h, normaliseHost(a)));
 }
+
+/**
+ * Hosted checkout and payment pages. A visitor coming back from one (the success page after a
+ * Polar, Stripe, Lemon Squeezy, Paddle, Dodo, Creem or PayPal checkout) is returning to the site,
+ * not arriving from a new source, so these referrers are dropped like internal ones. Otherwise the
+ * buyer's journey would end with "Referral: polar.sh" and last-touch credit would go to checkout.
+ */
+export const CHECKOUT_DOMAINS = [
+  "polar.sh",
+  "checkout.stripe.com",
+  "buy.stripe.com",
+  "pay.stripe.com",
+  "invoice.stripe.com",
+  "lemonsqueezy.com",
+  "checkout.paddle.com",
+  "sandbox-checkout.paddle.com",
+  "pay.paddle.io",
+  "dodopayments.com",
+  "creem.io",
+  "paypal.com",
+] as const;
+
+export function isCheckoutHost(host: string): boolean {
+  const h = normaliseHost(host);
+  return CHECKOUT_DOMAINS.some((d) => withinDomain(h, d));
+}

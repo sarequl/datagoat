@@ -10,7 +10,9 @@
  *   session: datagoat_session_id, datafast_session_id
  *
  * Stripe's `client_reference_id` is accepted as a visitor id when it looks like one (Payment
- * Links and Pricing Tables pass it through the URL).
+ * Links and Pricing Tables pass it through the URL). Polar Checkout Links store a `reference_id`
+ * query parameter in the checkout metadata; the tracker fills it with the visitor id, so a UUID
+ * there counts too (see `referenceVisitor`).
  */
 import { sha256Hex } from "../lib/crypto";
 
@@ -49,6 +51,23 @@ export function visitorFromMetadata(...sources: unknown[]): VisitorRef {
     if (!record) continue;
     out.visitorId ??= lookup(record, VISITOR_KEYS);
     out.sessionId ??= lookup(record, SESSION_KEYS);
+  }
+  return out;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * `visitorFromMetadata`, falling back to a UUID in `reference_id` (Polar Checkout Links store the
+ * `?reference_id=` the tracker adds). Only a UUID counts, so a site's own order references are
+ * never mistaken for visitor ids.
+ */
+export function visitorOrReference(...sources: unknown[]): VisitorRef {
+  const out = visitorFromMetadata(...sources);
+  if (out.visitorId) return out;
+  for (const source of sources) {
+    const v = asRecord(source)?.reference_id;
+    if (typeof v === "string" && UUID_RE.test(v.trim())) return { ...out, visitorId: v.trim() };
   }
   return out;
 }

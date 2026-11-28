@@ -40,6 +40,72 @@ const batch = (b: Partial<NormalizedBatch>): NormalizedBatch => ({
 });
 
 describe("attribution order", () => {
+  it("marks a stored payment attributed later by a device-matched hint", async () => {
+    const { site } = await ownerWithSite();
+    const buyer = await visitorWithSessions(site.id, [{ at: T0 - HOUR }]);
+    const order = {
+      amountMinor: 499,
+      currency: "USD",
+      occurredAt: T0,
+      kind: "payment" as const,
+      providerTxnId: "ord_late",
+      hintRefs: ["chk_late"],
+    };
+    // The webhook arrives first: nothing links the order yet.
+    await ingestBatch(env.DB, batch({ payments: [order] }), {
+      site,
+      provider: "polar",
+      source: "webhook",
+      now: T0,
+    });
+    expect((await paymentRows(site.id))[0]?.visitor_id).toBeNull();
+    // Then the success-page hint resolves, matched by device.
+    await ingestBatch(env.DB, batch({ payments: [order] }), {
+      site,
+      provider: "polar",
+      source: "hint",
+      now: T0 + 60_000,
+      hint: {
+        ref: "chk_late",
+        visitorId: buyer.visitorId,
+        sessionId: buyer.sessions[0]?.id ?? null,
+        matchedBy: "device",
+      },
+    });
+    const [row] = await paymentRows(site.id);
+    expect(row).toMatchObject({ visitor_id: buyer.visitorId, attributed_via: "link" });
+    expect(JSON.parse(String(row?.metadata))).toMatchObject({ matchedBy: "device" });
+  });
+
+  it("marks a payment linked through a device-matched hint (metadata.matchedBy)", async () => {
+    const { site } = await ownerWithSite();
+    const buyer = await visitorWithSessions(site.id, [{ at: T0 - HOUR }]);
+    await env.DB.prepare(
+      "INSERT INTO payment_hints (site_id, provider, ref, visitor_id, session_id, created_at, matched_by) VALUES (?, 'polar', 'chk_d', ?, ?, ?, 'device')",
+    )
+      .bind(site.id, buyer.visitorId, buyer.sessions[0]?.id, T0)
+      .run();
+    await ingestBatch(
+      env.DB,
+      batch({
+        payments: [
+          {
+            amountMinor: 499,
+            currency: "USD",
+            occurredAt: T0,
+            kind: "payment" as const,
+            providerTxnId: "ord_d",
+            hintRefs: ["chk_d"],
+          },
+        ],
+      }),
+      { site, provider: "polar", source: "webhook", now: T0 },
+    );
+    const [row] = await paymentRows(site.id);
+    expect(row).toMatchObject({ visitor_id: buyer.visitorId, attributed_via: "link" });
+    expect(JSON.parse(String(row?.metadata))).toMatchObject({ matchedBy: "device" });
+  });
+
   it("prefers metadata, then link, then customer, then email, and stores all three sessions", async () => {
     const { site } = await ownerWithSite();
     const meta = await visitorWithSessions(site.id, [

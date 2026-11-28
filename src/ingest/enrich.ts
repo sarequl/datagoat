@@ -7,7 +7,7 @@ import type { Site } from "../lib/sites";
 import { AD_CLICK_ID_KEYS, type TrackerBody } from "./body";
 import { type Channel, classifyChannel } from "./channels";
 import type { Geo } from "./geo";
-import { isInternalHost, normaliseHost } from "./hostnames";
+import { isCheckoutHost, isInternalHost, normaliseHost } from "./hostnames";
 import { parseUserAgent, type UaInfo } from "./ua";
 
 const MAX_PARAM = 255;
@@ -70,7 +70,8 @@ export function enrichSession(
       const r = new URL(body.referrer);
       if (
         (r.protocol === "http:" || r.protocol === "https:" || r.protocol === "android-app:") &&
-        !isInternalHost(site, r.hostname, url.hostname)
+        !isInternalHost(site, r.hostname, url.hostname) &&
+        !isCheckoutHost(r.hostname)
       ) {
         referrer = r.href.slice(0, 1024);
         referrerDomain = normaliseHost(r.hostname) || null;

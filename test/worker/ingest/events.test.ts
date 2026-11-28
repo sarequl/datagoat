@@ -208,6 +208,46 @@ describe("payments", () => {
     );
   });
 
+  describe("device match (the buyer lost their visitor id on the way back from checkout)", () => {
+    const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const sid = () => `s${crypto.randomUUID()}`;
+    const journey = async (websiteId: string, others: string[] = []) => {
+      for (const visitorId of [A, ...others]) {
+        await postEvent(eventBody({ websiteId, visitorId, sessionId: sid() }), { ip: freshIp() });
+      }
+      // Back from Polar with a new id, on another network.
+      const sessionId = sid();
+      const back = { websiteId, visitorId: B, sessionId, referrer: "https://polar.sh/" };
+      const ip = freshIp();
+      await postEvent(
+        eventBody({ ...back, href: "https://example.com/thanks/?checkout_id=chk_1" }),
+        { ip },
+      );
+      await postEvent(
+        eventBody({ ...back, type: "payment", extraData: { polar_checkout_id: "chk_1234567" } }),
+        { ip },
+      );
+    };
+
+    it("gives the hint to the one recent visitor with the same browser, OS and window size", async () => {
+      const s = await site();
+      await journey(s.publicId);
+      expect(
+        await rows("SELECT visitor_id, matched_by FROM payment_hints WHERE site_id = ?", s.id),
+      ).toEqual([{ visitor_id: A, matched_by: "device" }]);
+    });
+
+    it("keeps the hint's own visitor when two earlier visitors look the same", async () => {
+      const s = await site();
+      await journey(s.publicId, [C]);
+      expect(
+        await rows("SELECT visitor_id, matched_by FROM payment_hints WHERE site_id = ?", s.id),
+      ).toEqual([{ visitor_id: B, matched_by: null }]);
+    });
+  });
+
   it.each([
     [{ stripe_session_id: "pi_123" }],
     [{ stripe_session_id: "cs_<x>" }],
@@ -425,6 +465,33 @@ describe("enrichment", () => {
       channel: "Direct",
       source: null,
     });
+  });
+
+  it("ignores hosted checkout pages as referrers (back from Polar or Stripe is not a new source)", async () => {
+    const s = await site();
+    for (const referrer of [
+      "https://polar.sh/",
+      "https://buy.polar.sh/polar_cl_abc",
+      "https://checkout.stripe.com/c/pay/cs_live_1",
+    ]) {
+      await postEvent(
+        eventBody({
+          websiteId: s.publicId,
+          referrer,
+          href: "https://example.com/thanks/",
+          sessionId: `s${crypto.randomUUID()}`,
+        }),
+      );
+    }
+    const { results } = await env.DB.prepare(
+      "SELECT referrer, referrer_domain, channel FROM sessions WHERE site_id = ?",
+    )
+      .bind(s.id)
+      .all();
+    expect(results).toHaveLength(3);
+    for (const row of results) {
+      expect(row).toMatchObject({ referrer: null, referrer_domain: null, channel: "Direct" });
+    }
   });
 
   it("stores ad click ids from the body and the URL", async () => {

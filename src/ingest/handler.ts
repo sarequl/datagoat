@@ -11,6 +11,7 @@ import { errorResponse } from "../lib/response";
 import { siteCache } from "../lib/site-cache";
 import { parseBody, readBody } from "./body";
 import { detectBot } from "./bots";
+import { matchByDevice } from "./device-match";
 import { enrichSession, pageInfo } from "./enrich";
 import { type ParsedEvent, parseEvent } from "./events";
 import { matchExclusion } from "./exclusions";
@@ -171,7 +172,20 @@ async function process(req: Request, ctx: IngestContext): Promise<Response> {
     // 9. Enrich, 10. write in one batch after responding.
     const dims = enrichSession(site, body, url, ua, geo);
     run(ctx, event.type, async () => {
+      const hintVisitor =
+        accepted.type === "payment" && accepted.provider !== "email"
+          ? await matchByDevice({
+              db,
+              siteId: site.id,
+              identity,
+              referrer: body.referrer,
+              dims,
+              viewport: body.viewport,
+              now,
+            })
+          : null;
       const stmts = await buildEventBatch(db, {
+        hintVisitor,
         site,
         identity,
         event: accepted,

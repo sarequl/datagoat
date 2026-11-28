@@ -676,6 +676,29 @@ describe("outbound links (external_link)", () => {
   });
 });
 
+describe("checkout links carry the visitor id", () => {
+  const html = `<a id="polar" href="https://buy.polar.sh/polar_cl_abc?discount_code=X">Buy</a><a id="stripe" href="https://buy.stripe.com/test_123">Pay</a><a id="own" href="https://buy.polar.sh/polar_cl_abc?reference_id=order-7">Own</a>`;
+  const click = (t: ReturnType<typeof setup>, id: string) => {
+    const a = t.win.document.getElementById(id) as unknown as HTMLAnchorElement;
+    a.dispatchEvent(new t.win.MouseEvent("mousedown", { bubbles: true }) as unknown as Event);
+    return new URL(a.href);
+  };
+
+  it("adds reference_id to Polar and client_reference_id to Stripe Payment Links", () => {
+    const t = setup({ html });
+    const vid = t.last().visitorId;
+    const polar = click(t, "polar");
+    expect(polar.searchParams.get("reference_id")).toBe(vid);
+    expect(polar.searchParams.get("discount_code")).toBe("X");
+    expect(click(t, "stripe").searchParams.get("client_reference_id")).toBe(vid);
+  });
+
+  it("keeps a reference the site set itself", () => {
+    const t = setup({ html });
+    expect(click(t, "own").searchParams.get("reference_id")).toBe("order-7");
+  });
+});
+
 describe("cross-domain linking", () => {
   const html = `<a id="app" href="https://myapp.io/signup?plan=pro#top">App</a><a id="other" href="https://other.dev/">Other</a>`;
 

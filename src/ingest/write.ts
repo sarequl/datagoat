@@ -44,6 +44,8 @@ export interface WriteInput {
   now: number;
   /** False for cookieless hits: no email is stored on the visitor or matched to payments. */
   linkIdentity: boolean;
+  /** A payment hint's visitor when it was matched to an earlier visitor (see device-match.ts). */
+  hintVisitor?: { visitorId: string; sessionId: string; matchedBy: string } | null;
 }
 
 const SESSION_UPSERT = `INSERT INTO sessions (site_id, id, visitor_id, started_at, last_seen_at, session_number,
@@ -100,8 +102,9 @@ const PAYMENTS_EMAIL_MATCH = `UPDATE payments SET
   updated_at = ?5
 WHERE site_id = ?1 AND visitor_id IS NULL AND email_hash = ?2`;
 
-const HINT_INSERT = `INSERT OR IGNORE INTO payment_hints (site_id, provider, ref, visitor_id, session_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?)`;
+const HINT_INSERT = `INSERT OR IGNORE INTO payment_hints (site_id, provider, ref, visitor_id, session_id, created_at,
+  matched_by)
+VALUES (?, ?, ?, ?, ?, ?, ?)`;
 
 const ENGAGEMENT_UPDATE = `UPDATE sessions SET engaged_ms = COALESCE(engaged_ms, 0) + ?3,
   max_scroll = CASE WHEN ?4 IS NULL THEN max_scroll ELSE MAX(COALESCE(max_scroll, 0), ?4) END
@@ -245,10 +248,19 @@ export async function buildEventBatch(
         db.prepare(PAYMENTS_EMAIL_MATCH).bind(site.id, hash, id.visitorId, id.sessionId, now),
       );
     } else {
+      const owner = w.hintVisitor;
       stmts.push(
         db
           .prepare(HINT_INSERT)
-          .bind(site.id, event.provider, event.ref, id.visitorId, id.sessionId, now),
+          .bind(
+            site.id,
+            event.provider,
+            event.ref,
+            owner?.visitorId ?? id.visitorId,
+            owner?.sessionId ?? id.sessionId,
+            now,
+            owner?.matchedBy ?? null,
+          ),
       );
     }
   }

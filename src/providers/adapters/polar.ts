@@ -11,9 +11,10 @@
  *   endpoint is created through the API when the token has `webhooks:write`.
  * - Checkout Links redirect with `?checkout_id={CHECKOUT_ID}`; the hint resolves through the order
  *   whose `checkout_id` matches.
- * - Visitor id: order / checkout / customer `metadata` (`datafast_visitor_id`, `datagoat_visitor_id`).
+ * - Visitor id: order / checkout / customer `metadata` (`datafast_visitor_id`, `datagoat_visitor_id`),
+ *   or a UUID `reference_id` (the tracker adds `?reference_id=<visitor id>` to Checkout Links).
  */
-import { asRecord, currencyOf, num, str, timeOf, visitorFromMetadata } from "../attribution";
+import { asRecord, currencyOf, num, str, timeOf, visitorOrReference } from "../attribution";
 import { describeError, getJson, ProviderHttpError, query, requestJson } from "../http";
 import { monthlyAmount } from "../lifecycle";
 import { verifyStandardWebhook } from "../signatures";
@@ -79,7 +80,7 @@ export function normalizeOrder(o: Obj, at: number): NormalizedBatch {
     status === "partially_refunded";
   if (!paid) return out;
   const { customerId, email, name, metadata: customerMeta } = customerOf(o);
-  const ref = visitorFromMetadata(o.metadata, asRecord(o.checkout)?.metadata, customerMeta);
+  const ref = visitorOrReference(o.metadata, asRecord(o.checkout)?.metadata, customerMeta);
   const currency = currencyOf(o.currency) ?? "USD";
   const amount =
     num(o.total_amount) ?? num(o.amount) ?? (num(o.net_amount) ?? 0) + (num(o.tax_amount) ?? 0);
@@ -133,7 +134,7 @@ const STATUS: Record<string, SubscriptionStatus> = {
 export function normalizeSubscription(s: Obj, at: number, forceEnded = false): NormalizedBatch {
   const out = emptyBatch();
   const { customerId, email, metadata: customerMeta } = customerOf(s);
-  const ref = visitorFromMetadata(s.metadata, customerMeta);
+  const ref = visitorOrReference(s.metadata, customerMeta);
   const amount = num(s.amount) ?? num(asRecord(s.price)?.price_amount);
   const status = forceEnded || s.ended_at ? "ended" : (STATUS[String(s.status)] ?? "incomplete");
   out.subscriptions.push({
@@ -160,7 +161,7 @@ export function normalizeSubscription(s: Obj, at: number, forceEnded = false): N
 export function normalizeCheckout(c: Obj, at: number): NormalizedBatch {
   const out = emptyBatch();
   if (c.status !== "succeeded" && c.status !== "confirmed") return out;
-  const ref = visitorFromMetadata(c.metadata, c.customer_metadata);
+  const ref = visitorOrReference(c.metadata, c.customer_metadata);
   out.customers.push({
     customerId: str(c.customer_id),
     ...ref,

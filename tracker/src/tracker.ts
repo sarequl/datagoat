@@ -289,6 +289,14 @@ export function init(w: TrackerWindow): Api | undefined {
     }
   };
 
+  const gpc = (n as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
+  /** The server's visitor id when it overrode the cookies (GPC); undefined otherwise. */
+  let serverVisitorId: string | undefined;
+  const reply = (res: Ids) => {
+    adoptCompat(res);
+    if (res.visitorId) serverVisitorId = res.visitorId;
+  };
+
   // ---- transport ------------------------------------------------------------------------------
   const send = (body: Body, onResponse?: (res: Ids) => void) => {
     const data = JSON.stringify(body);
@@ -365,7 +373,9 @@ export function init(w: TrackerWindow): Api | undefined {
     // Pageviews read the reply until compatibility is known; other events stay fire-and-forget.
     const ask = !cookieless && type === "pageview" && shouldAsk();
     if (ask) sset(CHECKED_KEY, "1");
-    send(body, cookieless ? learn : ask ? adoptCompat : undefined);
+    // Under Global Privacy Control the server may track without cookies: pageviews read its
+    // visitor id, which checkout links then carry (see `decorate`).
+    send(body, cookieless ? learn : ask || (gpc && type === "pageview") ? reply : undefined);
   };
 
   // ---- events ---------------------------------------------------------------------------------
@@ -536,9 +546,25 @@ export function init(w: TrackerWindow): Api | undefined {
   };
 
   // ---- clicks: declarative goals, outbound links, cross-domain linking -----------------------
+  /** Checkout links that carry a visitor id back with the payment (Polar, Stripe Payment Links). */
+  const CHECKOUT: [RegExp, string][] = [
+    [/(^|\.)polar\.sh$/, "reference_id"],
+    [/^buy\.stripe\.com$/, "client_reference_id"],
+  ];
   const decorate = (a: HTMLAnchorElement, url: URL) => {
-    if (__DG_COOKIELESS__ || !cookies) return;
     const target = norm(url.hostname);
+    for (const [re, key] of CHECKOUT)
+      if (re.test(target)) {
+        // The id the server knows this visitor by: learned when it tracks without cookies.
+        const id =
+          __DG_COOKIELESS__ || !cookies ? sget(DG + VID) : serverVisitorId || cookieIds().visitorId;
+        if (id && !url.searchParams.has(key)) {
+          url.searchParams.set(key, id);
+          a.href = url.href;
+        }
+        return;
+      }
+    if (__DG_COOKIELESS__ || !cookies) return;
     const ours = within(target) || allowed.some((x) => within(target, x));
     if (!ours || target === host || (within(target) && within(host))) return;
     const ids = cookieIds();

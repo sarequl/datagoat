@@ -50,7 +50,7 @@ export interface IngestOptions {
   /** Upgrades/downgrades from renewal amounts (providers without plan prices). */
   planChangesFromRenewals?: boolean;
   /** A hint being resolved: payments referencing `ref` attribute to this visitor ('link'). */
-  hint?: { ref: string; visitorId: string; sessionId: string | null };
+  hint?: { ref: string; visitorId: string; sessionId: string | null; matchedBy?: string | null };
 }
 
 export type PaymentStatus = "inserted" | "attributed" | "updated" | "duplicate";
@@ -105,11 +105,14 @@ interface Resolved {
   visitorId: string;
   via: AttributedVia;
   sessionId: string | null;
+  /** "device": the success-page hint was matched to this visitor by browser and screen. */
+  matchedBy?: string | null;
 }
 
 interface Attribution {
   visitorId: string | null;
   via: AttributedVia;
+  matchedBy?: string | null;
   first: string | null;
   last: string | null;
   lastNonDirect: string | null;
@@ -245,7 +248,7 @@ export async function ingestBatch(
   inList("hints", hintRefs, 2, (ph, c) =>
     db
       .prepare(
-        `SELECT ref, visitor_id, session_id FROM payment_hints WHERE site_id = ? AND provider = ? AND ref IN (${ph})`,
+        `SELECT ref, visitor_id, session_id, matched_by FROM payment_hints WHERE site_id = ? AND provider = ? AND ref IN (${ph})`,
       )
       .bind(site.id, provider, ...c),
   );
@@ -279,7 +282,10 @@ export async function ingestBatch(
   }
 
   const existing = new Map<string, PaymentRow>();
-  const hints = new Map<string, { visitorId: string; sessionId: string | null }>();
+  const hints = new Map<
+    string,
+    { visitorId: string; sessionId: string | null; matchedBy: string | null }
+  >();
   const customerMap = new Map<string, string>();
   const subMap = new Map<string, StoredSubscription>();
   const emailVisitors = new Map<string, string>();
@@ -299,6 +305,7 @@ export async function ingestBatch(
           hints.set(String(row.ref), {
             visitorId: String(row.visitor_id),
             sessionId: (row.session_id as string | null) ?? null,
+            matchedBy: (row.matched_by as string | null) ?? null,
           });
         else if (kind === "customers")
           customerMap.set(String(row.customer_id), String(row.visitor_id));
@@ -314,6 +321,7 @@ export async function ingestBatch(
     hints.set(options.hint.ref, {
       visitorId: options.hint.visitorId,
       sessionId: options.hint.sessionId,
+      matchedBy: options.hint.matchedBy ?? null,
     });
   }
 
@@ -399,6 +407,7 @@ export async function ingestBatch(
     return {
       visitorId: r.visitorId,
       via: r.via,
+      matchedBy: r.matchedBy ?? null,
       first: vs.first ?? vs.recent[vs.recent.length - 1]?.id ?? last,
       last,
       lastNonDirect: preferred ?? nonDirect ?? last,
@@ -434,7 +443,12 @@ export async function ingestBatch(
       const h = hints.get(ref);
       if (h && hasSessions(h.visitorId)) {
         usedHints.add(ref);
-        return { visitorId: h.visitorId, via: "link", sessionId: h.sessionId };
+        return {
+          visitorId: h.visitorId,
+          via: "link",
+          sessionId: h.sessionId,
+          matchedBy: h.matchedBy,
+        };
       }
     }
     const customerKey = item.customerId ?? item.providerCustomerId;
@@ -517,9 +531,22 @@ export async function ingestBatch(
       db
         .prepare(
           `UPDATE payments SET visitor_id = ?, first_session_id = ?, last_session_id = ?, last_non_direct_session_id = ?,
-             attributed_via = ?, updated_at = ? WHERE site_id = ? AND id = ? AND visitor_id IS NULL`,
+             attributed_via = ?, updated_at = ?,
+             metadata = CASE WHEN ? IS NULL THEN metadata ELSE json_set(COALESCE(metadata, '{}'), '$.matchedBy', ?) END
+           WHERE site_id = ? AND id = ? AND visitor_id IS NULL`,
         )
-        .bind(a.visitorId, a.first, a.last, a.lastNonDirect, a.via, now, site.id, row.id),
+        .bind(
+          a.visitorId,
+          a.first,
+          a.last,
+          a.lastNonDirect,
+          a.via,
+          now,
+          a.matchedBy ?? null,
+          a.matchedBy ?? null,
+          site.id,
+          row.id,
+        ),
     );
     row.visitor_id = a.visitorId;
     row.first_session_id = a.first;
@@ -701,6 +728,7 @@ export async function ingestBatch(
     const metadata = {
       ...(p.metadata ?? {}),
       ...(unknownVisitor ? { unknownVisitorId: p.visitorId } : {}),
+      ...(a.matchedBy ? { matchedBy: a.matchedBy } : {}),
     };
     const id = newId(now);
     writes.push(
