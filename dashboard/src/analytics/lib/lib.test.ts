@@ -176,6 +176,11 @@ describe("formatting and charts", () => {
   it("makes nice ticks and finds buckets", () => {
     expect(niceTicks(870)).toEqual([0, 250, 500, 750, 1000]);
     expect(niceTicks(0)).toEqual([0, 1]);
+    // Counts: whole steps only (a day with 2 visitors read 2, 2, 1, 1, 0).
+    expect(niceTicks(2)).toEqual([0, 0.5, 1, 1.5, 2]);
+    expect(niceTicks(2, 4, true)).toEqual([0, 1, 2]);
+    expect(niceTicks(9, 4, true)).toEqual([0, 5, 10]);
+    expect(niceTicks(870, 4, true)).toEqual([0, 250, 500, 750, 1000]);
     const pts = [{ timestamp: "2026-10-01T00:00:00Z" }, { timestamp: "2026-10-02T00:00:00Z" }];
     expect(bucketIndex(pts, Date.parse("2026-10-01T15:00:00Z"))).toBe(0);
     expect(bucketIndex(pts, Date.parse("2026-10-03T15:00:00Z"))).toBe(1);

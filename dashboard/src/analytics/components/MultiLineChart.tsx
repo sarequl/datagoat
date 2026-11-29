@@ -38,7 +38,8 @@ export function MultiLineChart({
   const innerH = H - padT - padB;
   const band = innerW / Math.max(1, n);
   const x = (i: number) => padL + band * (i + 0.5);
-  const ticks = niceTicks(Math.max(0, ...series.flatMap((s) => s.values)));
+  const all = series.flatMap((s) => s.values);
+  const ticks = niceTicks(Math.max(0, ...all), 4, all.every(Number.isInteger));
   const top = ticks.at(-1) || 1;
   const y = (v: number) => padT + innerH - (v / top) * innerH;
   const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(innerW / 80))));

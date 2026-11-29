@@ -108,6 +108,32 @@ describe("GET /api/v1/visitors", () => {
   });
 });
 
+describe("visits and checkout names", () => {
+  it("counts sessions in the period (visits) and names customers by their checkout name", async () => {
+    const f = await seedFixture();
+    await env.DB.prepare(
+      "UPDATE payments SET customer_name = 'Sam' WHERE site_id = ? AND visitor_id = ?",
+    )
+      .bind(f.site.id, V1)
+      .run();
+    const pii = (await createApiKey({ userId: f.owner.id, siteId: f.site.id, includePii: true }))
+      .secret;
+    const list = await api(`/api/v1/visitors?${RANGE}`, { token: pii });
+    const v1 = list.body.data.find((r: { visitorId: string }) => r.visitorId === V1);
+    expect(v1).toMatchObject({ displayName: "Sam" });
+    expect(v1.visits).toBeGreaterThanOrEqual(1);
+    const v2 = list.body.data.find((r: { visitorId: string }) => r.visitorId === V2);
+    expect(v2.visits).toBe(2);
+    // Without the personal data permission the name stays hidden.
+    const plain = await api(`/api/v1/visitors?${RANGE}`, { token: f.key });
+    expect(
+      plain.body.data.find((r: { visitorId: string }) => r.visitorId === V1).displayName,
+    ).toBeNull();
+    const profile = await api(`/api/v1/visitors/${V1}`, { token: pii });
+    expect(profile.body.data.payments[0]).toMatchObject({ customerName: "Sam" });
+  });
+});
+
 describe("GET /api/v1/visitors/:visitorId", () => {
   it("returns identity, activity, journey, goals and payments", async () => {
     const f = await seedFixture();

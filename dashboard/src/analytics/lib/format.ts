@@ -6,6 +6,11 @@ export function formatNumber(n: number | null | undefined): string {
   return Math.round(n).toLocaleString("en-US");
 }
 
+/** "1 payment", "3 payments": a count with its noun. `many` defaults to `one` + "s". */
+export function countOf(n: number, one: string, many = `${one}s`): string {
+  return `${formatNumber(n)} ${Math.round(n) === 1 ? one : many}`;
+}
+
 export function formatCompact(n: number | null | undefined): string {
   if (n === null || n === undefined || Number.isNaN(n)) return "–";
   if (Math.abs(n) < 1000) return formatNumber(n);

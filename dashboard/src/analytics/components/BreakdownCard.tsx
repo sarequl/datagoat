@@ -626,6 +626,11 @@ export function BreakdownCard({
         >
           Details
         </button>
+      ) : !tab.map ? (
+        // Keeps the card as tall as its neighbour when a tab has no rows.
+        <span aria-hidden="true" className="invisible mt-2 self-start px-2 py-1 text-xs">
+          Details
+        </span>
       ) : null}
       {details ? (
         <DetailsDialog

@@ -186,6 +186,7 @@ export async function listVisitors(
   const acquisition = ACQUISITION.map(([k, c]) => `s.${c} AS a_${k}`).join(", ");
   const scope = sessionScope(qc);
   const grouped = sql`SELECT s.visitor_id AS v, MAX(s.last_seen_at) AS last_seen, s.session_number,
+      COUNT(*) AS visits,
       s.hostname, s.exit_path, s.entry_path, s.country, s.region, s.city, s.browser, s.os, s.device,
       s.source, s.referrer_domain, ${raw(REFERRER_EXPR)} AS referrer_label, ${raw(acquisition)}
     FROM ${sessionsFrom(qc.range)} WHERE ${scope}${extraSql}
@@ -196,7 +197,9 @@ export async function listVisitors(
       SELECT g.*, ${goalSeen} AS seen, COUNT(*) OVER () AS total_rows,
         vis.client_first_seen_at, vis.first_seen_at, vis.user_id, vis.name AS profile_name,
         (SELECT COALESCE(SUM(p.reporting_minor), 0) FROM payments p INDEXED BY payments_visitor WHERE p.site_id = ${site.id}
-          AND p.visitor_id = g.v AND p.kind IN ('payment', 'renewal', 'refund')) AS revenue_minor
+          AND p.visitor_id = g.v AND p.kind IN ('payment', 'renewal', 'refund')) AS revenue_minor,
+        (SELECT p.customer_name FROM payments p INDEXED BY payments_visitor WHERE p.site_id = ${site.id}
+          AND p.visitor_id = g.v AND p.customer_name IS NOT NULL ORDER BY p.occurred_at DESC LIMIT 1) AS customer_name
       FROM g LEFT JOIN visitors vis ON vis.site_id = ${site.id} AND vis.id = g.v
       ORDER BY seen DESC, g.v LIMIT ${page.limit} OFFSET ${page.offset}`,
   ).all<Record<string, unknown>>();
@@ -219,6 +222,7 @@ export async function listVisitors(
         r.seen === null || r.seen === undefined ? null : new Date(Number(r.seen)).toISOString(),
       visitorFirstSeenAt: isoOrNull(r.client_first_seen_at ?? r.first_seen_at),
       visitorSessionNumber: r.session_number === null ? null : Number(r.session_number),
+      visits: Number(r.visits ?? 0),
       visitorType: visitorType(r.session_number),
       currentUrl: path ? `${r.hostname ?? ""}${path}` : null,
       identity: {
@@ -231,7 +235,10 @@ export async function listVisitors(
       },
       acquisition: acq,
       userId: (r.user_id as string | null) ?? null,
-      displayName: qc.includePii ? ((r.profile_name as string | null) ?? null) : null,
+      // The identify() name, else the name the customer gave at checkout (as Realtime shows).
+      displayName: qc.includePii
+        ? ((r.profile_name as string | null) ?? (r.customer_name as string | null) ?? null)
+        : null,
       revenue: toMajor(Number(r.revenue_minor ?? 0), site.currency),
     };
   });
@@ -346,7 +353,7 @@ export async function visitorProfile(qc: QueryContext, visitorId: string) {
     db.prepare("SELECT * FROM visitors WHERE site_id = ? AND id = ?").bind(site.id, visitorId),
     db
       .prepare(
-        "SELECT id, provider, kind, reporting_minor, reporting_currency, occurred_at FROM payments INDEXED BY payments_visitor WHERE site_id = ? AND visitor_id = ? ORDER BY occurred_at DESC LIMIT 500",
+        "SELECT id, provider, kind, reporting_minor, reporting_currency, occurred_at, customer_name FROM payments INDEXED BY payments_visitor WHERE site_id = ? AND visitor_id = ? ORDER BY occurred_at DESC LIMIT 500",
       )
       .bind(site.id, visitorId),
     db
@@ -488,6 +495,7 @@ export async function visitorProfile(qc: QueryContext, visitorId: string) {
       kind: String(p.kind),
       provider: String(p.provider),
       timestamp: new Date(Number(p.occurred_at)).toISOString(),
+      ...(qc.includePii && p.customer_name ? { customerName: String(p.customer_name) } : {}),
     })),
     activityGrid: [...grid.entries()]
       .sort(([a], [b]) => (a < b ? -1 : 1))

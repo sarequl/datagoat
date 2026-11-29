@@ -6,6 +6,7 @@ import type {
   GrowthIntegrationStatus,
   MetaAdAccount,
 } from "../../../../shared/api-types";
+import { countOf } from "../../analytics/lib/format";
 import { api, apiGet } from "../../api/client";
 import { Button, Card, Input, Notice, Spinner } from "../../components/ui";
 import {
@@ -211,7 +212,7 @@ export default function AdsPage() {
                 label="Visitors"
                 value={fmtNumber(s.visitors)}
                 tone="visitors"
-                hint={`${fmtNumber(s.payments)} payments`}
+                hint={countOf(s.payments, "payment")}
               />
             </StatGrid>
           ) : null}

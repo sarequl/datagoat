@@ -657,6 +657,8 @@ export interface VisitorListRow {
   lastSeenAt: string | null;
   visitorFirstSeenAt: string | null;
   visitorSessionNumber: number | null;
+  /** DataGoat: sessions in the period (cookieless visitors have no session number). */
+  visits?: number;
   visitorType: "new" | "returning" | null;
   currentUrl: string | null;
   identity: {
@@ -731,6 +733,8 @@ export interface VisitorProfile {
     kind: "payment" | "renewal" | "refund" | "free_trial";
     provider: string;
     timestamp: string;
+    /** DataGoat: the name the customer gave at checkout (personal data permission only). */
+    customerName?: string;
   }>;
   /** DataGoat extension: activity per local day (DataFast's visitor activity grid). */
   activityGrid?: Array<{ date: string; events: number; goals: number }>;

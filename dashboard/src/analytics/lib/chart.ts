@@ -2,12 +2,17 @@
 import type { TimeseriesPoint } from "../../../../shared/api-types";
 import { formatCompact, formatDuration, formatMoney, formatNumber, formatPercent } from "./format";
 
-/** Upper bound and 4–5 "nice" ticks (1, 2, 2.5, 5 × 10^k) covering `max`. */
-export function niceTicks(max: number, count = 4): number[] {
+/**
+ * Upper bound and 4–5 "nice" ticks (1, 2, 2.5, 5 × 10^k) covering `max`. `integer` (counts such as
+ * visitors) keeps steps whole, so a small chart reads 0, 1, 2 instead of 0, 0.5, 1, 1.5, 2.
+ */
+export function niceTicks(max: number, count = 4, integer = false): number[] {
   if (!Number.isFinite(max) || max <= 0) return [0, 1];
   const raw = max / count;
   const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = ([1, 2, 2.5, 5, 10].find((m) => m * mag >= raw) ?? 10) * mag;
+  const nice = ([1, 2, 2.5, 5, 10].find((m) => m * mag >= raw) ?? 10) * mag;
+  // Whole steps: below 1 becomes 1, and 2.5 (the only other fraction) becomes 5.
+  const step = integer && !Number.isInteger(nice) ? (nice < 1 ? 1 : 5) : nice;
   const top = Math.ceil(max / step) * step;
   const ticks: number[] = [];
   for (let v = 0; v <= top + step / 2; v += step) ticks.push(Math.round(v * 1e6) / 1e6);

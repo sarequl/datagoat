@@ -173,7 +173,7 @@ function Visitors({ siteId, currency }: { siteId: string; currency: string }) {
                       {[r.identity.device, r.identity.browser].filter(Boolean).join(" · ")}
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums">
-                      {r.visitorSessionNumber ?? "–"}
+                      {r.visitorSessionNumber ?? r.visits ?? "–"}
                     </td>
                     <td
                       className={cx(

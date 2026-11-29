@@ -156,7 +156,8 @@ export function MainChart({
     ...((series.prevMain ?? []).filter((v) => v !== null) as number[]),
     ...(series.newV ? series.newV.map((v, i) => v + (series.retV?.[i] ?? 0)) : []),
   ];
-  const ticks = niceTicks(Math.max(0, ...leftValues));
+  const leftKind = metric?.kind ?? "number";
+  const ticks = niceTicks(Math.max(0, ...leftValues), 4, leftKind === "number");
   const top = ticks[ticks.length - 1] || 1;
   const y = (v: number) => PAD_T + innerH - (v / top) * innerH;
   const revTicks = revenueOn
@@ -170,7 +171,6 @@ export function MainChart({
     : [];
   const revTop = revTicks[revTicks.length - 1] || 1;
   const yr = (v: number) => PAD_T + innerH - (v / revTop) * innerH;
-  const leftKind = metric?.kind ?? "number";
   const labelEvery = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(innerW / 80))));
   const barW = Math.max(1, Math.min(28, band * 0.62));
 

@@ -34,6 +34,7 @@ import {
 } from "./hooks";
 import type { SectionDef } from "./layout";
 import {
+  countOf,
   countryName,
   flagEmoji,
   formatMoney,
@@ -351,7 +352,7 @@ function RevenueCard({
         <Stat
           label="Revenue"
           value={formatMoney(s.revenue, s.currency)}
-          sub={`${formatNumber(s.payments)} payments`}
+          sub={countOf(s.payments, "payment")}
         />
         {hasMrr && mrr.data ? (
           <Stat

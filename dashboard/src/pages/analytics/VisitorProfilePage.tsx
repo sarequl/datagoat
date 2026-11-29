@@ -198,9 +198,12 @@ function Profile({
   if (q.isPending) return <Skeleton className="h-96" />;
   if (q.error || !p) return <ErrorState error={q.error ?? new Error("Visitor not found")} />;
 
+  // The identify() name, else the name given at checkout (as the Visitors list and Realtime show).
   const name = visitorName(
     p.visitorId,
-    (p.profile?.metadata.name as string | undefined) ?? null,
+    (p.profile?.metadata.name as string | undefined) ??
+      p.payments?.find((x) => x.customerName)?.customerName ??
+      null,
     p.profile?.userId,
   );
   const revenue = (p.payments ?? []).reduce((s, x) => s + x.amount, 0);

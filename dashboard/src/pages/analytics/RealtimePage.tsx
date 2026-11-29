@@ -257,9 +257,11 @@ function EventLog({
                     ? `completed ${goal}`
                     : e.amount
                       ? `paid ${formatMoney(e.amount, currency)}`
-                      : "viewed"}
+                      : e.type === "payment"
+                        ? "paid"
+                        : "viewed"}
                 </span>{" "}
-                <span className="break-all">{e.path}</span>
+                {e.type === "payment" ? null : <span className="break-all">{e.path}</span>}
                 <span className="block text-xs text-muted">
                   {flagEmoji(e.countryCode)} {formatTime(e.timestamp, timezone)}
                   {e.referrer ? ` · from ${e.referrer}` : ""}
