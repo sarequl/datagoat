@@ -18,6 +18,7 @@ import {
   type ResolvedRange,
   resolvePeriod,
 } from "./lib/period";
+import { readPref, writePref } from "./lib/storage";
 import { isYmd } from "./lib/tz";
 import { useSource } from "./source";
 
@@ -95,9 +96,21 @@ export function rangeToParams(range: ResolvedRange, timezone: string): Record<st
   return p;
 }
 
-export function useDashboardState(defaultPeriod: Period = DEFAULT_PERIOD): DashboardState {
+/** The period this browser last picked (a preset, never a custom range): the default view. */
+export const PERIOD_PREF = "period";
+
+export function preferredPeriod(): Period {
+  const key = readPref<string | null>(PERIOD_PREF, null);
+  return key && PERIOD_OPTIONS.some((o) => o.key === key)
+    ? { key: key as PeriodKey }
+    : DEFAULT_PERIOD;
+}
+
+export function useDashboardState(fallback?: Period): DashboardState {
   const source = useSource();
   const { search, update } = useSearchState();
+  // Without a period in the URL, open on the one picked last (30 days until one is picked).
+  const defaultPeriod = useMemo(() => fallback ?? preferredPeriod(), [fallback]);
   // A string key keeps the parsed period stable across renders.
   const periodKey = JSON.stringify(parsePeriod(search, defaultPeriod));
   const period = useMemo(() => JSON.parse(periodKey) as Period, [periodKey]);
@@ -121,14 +134,16 @@ export function useDashboardState(defaultPeriod: Period = DEFAULT_PERIOD): Dashb
     [prevRange, tz],
   );
   const setPeriod = useCallback(
-    (p: Period) =>
+    (p: Period) => {
+      if (p.key !== "custom") writePref(PERIOD_PREF, p.key);
       update((prev) => ({
         ...prev,
         period: p.key,
         from: p.key === "custom" ? p.from : undefined,
         to: p.key === "custom" ? p.to : undefined,
         interval: undefined,
-      })),
+      }));
+    },
     [update],
   );
   const setFilters = useCallback(

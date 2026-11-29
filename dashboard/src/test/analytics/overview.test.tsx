@@ -313,6 +313,17 @@ describe("period selector", () => {
     expect(screen.getByRole("button", { name: "Next period" })).toBeEnabled();
   });
 
+  it("opens on the period picked last (custom ranges are not remembered)", async () => {
+    const first = renderSite("overview");
+    await userEvent.click(await screen.findByRole("button", { name: "Period: Last 30 days" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Last 7 days/ }));
+    await waitFor(() => expect(search().get("period")).toBe("7d"));
+    first.unmount();
+    // A reload without ?period= opens on Last 7 days.
+    renderSite("overview");
+    expect(await screen.findByRole("button", { name: "Period: Last 7 days" })).toBeInTheDocument();
+  });
+
   it("supports keyboard shortcuts, Now and a custom range", async () => {
     renderSite("overview");
     await screen.findByTestId("kpi-visitors");
