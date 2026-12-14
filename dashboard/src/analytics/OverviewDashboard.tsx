@@ -380,6 +380,20 @@ export function OverviewDashboard({
   const mentions = useMentions(siteId ?? "", markerRange, Boolean(siteId) && markerKinds.mentions);
   const noteMutations = useNoteMutations(siteId ?? "");
   const liveCount = useRealtimeCount(siteId ?? "", Boolean(siteId));
+  // The install prompt is for websites that never received a visit: an empty period (yesterday,
+  // a filter) on a tracked website must not show it. Only asked when the period is empty and
+  // nobody is online.
+  const ov0 = overview.data?.data?.[0];
+  const emptyPeriod = Boolean(ov0 && ov0.visitors === 0 && ov0.pageviews === 0);
+  const allTime = useAnalytics<Overview[]>(
+    "overview",
+    { timezone: state.timezone },
+    { enabled: Boolean(siteId) && emptyPeriod && liveCount.data === 0, keepPrevious: false },
+  );
+  const allTimeOv = allTime.data?.data?.[0];
+  const neverTracked = Boolean(
+    allTimeOv && allTimeOv.visitors === 0 && allTimeOv.pageviews === 0 && liveCount.data === 0,
+  );
   // Revenue and growth tiles/tabs for signed-in websites (DataFast: MRR, ROAS, keywords, ad spend).
   const mrr = useMrr(siteId ?? "", Boolean(siteId) && money);
   const adsSummary = useAdsSummary(siteId ?? "", markerRange, Boolean(siteId) && money);
@@ -607,7 +621,7 @@ export function OverviewDashboard({
         ) : null}
       </div>
       {overview.error ? <ErrorState error={overview.error} /> : null}
-      {siteId && ov && ov.visitors === 0 && ov.pageviews === 0 ? (
+      {siteId && emptyPeriod && neverTracked ? (
         <section
           aria-labelledby="awaiting-title"
           className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3"
@@ -616,7 +630,7 @@ export function OverviewDashboard({
           <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-warning" />
           <div className="min-w-0 flex-1">
             <h2 id="awaiting-title" className="text-sm font-semibold">
-              No visitors in this period yet
+              No visitors yet
             </h2>
             <p className="text-[13px] text-muted">
               Just added this website? Install the tracking script and the first visit shows up here

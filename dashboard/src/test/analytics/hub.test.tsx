@@ -79,6 +79,9 @@ describe("overview hub", () => {
 
   it("points a website without visitors at the install guide", async () => {
     server.use(
+      http.get("/api/v1/analytics/realtime", () =>
+        HttpResponse.json({ status: "success", data: [{ visitors: 0 }] }),
+      ),
       http.get("/api/v1/analytics/overview", () =>
         HttpResponse.json({
           status: "success",
@@ -107,5 +110,42 @@ describe("overview hub", () => {
       "href",
       `/app/${SITE}/settings/install`,
     );
+  });
+
+  it("does not ask to install the script when only the selected period is empty", async () => {
+    const empty = {
+      visitors: 0,
+      new_visitors: 0,
+      returning_visitors: 0,
+      sessions: 0,
+      pageviews: 0,
+      bounce_rate: 0,
+      avg_session_duration: 0,
+      revenue: 0,
+      payments: 0,
+      revenue_per_visitor: 0,
+      conversion_rate: 0,
+      currency: "USD",
+    };
+    server.use(
+      http.get("/api/v1/analytics/realtime", () =>
+        HttpResponse.json({ status: "success", data: [{ visitors: 0 }] }),
+      ),
+      // Yesterday was empty; all time (no startAt) has visitors.
+      http.get("/api/v1/analytics/overview", ({ request }) =>
+        HttpResponse.json({
+          status: "success",
+          data: [
+            new URL(request.url).searchParams.has("startAt")
+              ? empty
+              : { ...empty, visitors: 42, pageviews: 90 },
+          ],
+        }),
+      ),
+    );
+    renderSite("overview");
+    await screen.findByTestId("kpi-visitors");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.queryByTestId("awaiting-visitors")).not.toBeInTheDocument();
   });
 });
